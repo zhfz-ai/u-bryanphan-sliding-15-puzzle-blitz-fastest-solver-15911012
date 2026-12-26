@@ -52,15 +52,21 @@ MD = tuple(
 TABLE_SIZE = 524160 * 16  # rank5(tile positions) * 16 + blank cell
 
 
+# Byte-translation tables for unpacking the four 2-bit values packed into
+# each stored byte, built once at import instead of on every load.
+_UNPACK_TABLES = tuple(
+    bytes(((b >> shift) & 3) for b in range(256)) for shift in (0, 2, 4, 6)
+)
+
+
 def load_tables():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tables.txt")
     with open(path, "rb") as f:
         packed = lzma.decompress(base64.b64decode(b"".join(f.read().split())))
     # Unpack four 2-bit values per byte with C-speed translate + interleave.
     out = bytearray(len(packed) * 4)
-    for shift in (0, 2, 4, 6):
-        table = bytes(((b >> shift) & 3) for b in range(256))
-        out[shift // 2::4] = packed.translate(table)
+    for slot, table in enumerate(_UNPACK_TABLES):
+        out[slot::4] = packed.translate(table)
     return (bytes(out[:TABLE_SIZE]),
             bytes(out[TABLE_SIZE:2 * TABLE_SIZE]),
             bytes(out[2 * TABLE_SIZE:3 * TABLE_SIZE]))
@@ -105,6 +111,7 @@ def solve(board):
     group_of = GROUP_OF
     slot_of = SLOT_OF
     mdtab = MD
+    rank = rank5  # local binding: dfs calls this for every generated child
     gp0, gp1, gp2 = gp
 
     while True:
@@ -131,7 +138,7 @@ def solve(board):
                 si = slot_of[t]
                 gpos = gp[gi]
                 gpos[si] = blank
-                nr = rank5(gpos)
+                nr = rank(gpos)
                 gpos[si] = nb
                 if gi == 0:
                     nd = t0[nr * 16 + nb] + t1[r1 + nb] + t2[r2 + nb]
